@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>부동산 온톨로지 지식 그래프</title>
+
+  <!-- Vis.js Network -->
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <!-- Bootstrap 5 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3350;
+      --text: #e8eaf6;
+      --text-muted: #7986cb;
+      --accent: #5c6bc0;
+
+      --sector:    #3b82f6;
+      --company:   #10b981;
+      --reit:      #8b5cf6;
+      --am:        #06b6d4;
+      --location:  #f59e0b;
+      --economic:  #ef4444;
+      --regulation:#f97316;
+      --behavioral:#ec4899;
+      --market:    #a3e635;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', 'Noto Sans KR', sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+      z-index: 100;
+    }
+    header h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: -0.3px;
+    }
+    header .badge-stat {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 3px 12px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+    header .badge-stat span { color: var(--text); font-weight: 600; }
+
+    /* ── Search ── */
+    .search-wrap {
+      margin-left: auto;
+      position: relative;
+    }
+    #searchInput {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 14px 6px 34px;
+      width: 220px;
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #searchInput:focus { border-color: var(--accent); }
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+    #searchResults {
+      position: absolute;
+      top: 38px; left: 0; right: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      z-index: 1000;
+      max-height: 280px;
+      overflow-y: auto;
+      display: none;
+    }
+    .search-item {
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 0.83rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .search-item:hover { background: var(--surface2); }
+    .search-item:last-child { border-bottom: none; }
+
+    /* ── Main layout ── */
+    .app-body {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Left Sidebar ── */
+    .sidebar-left {
+      width: 220px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      flex-shrink: 0;
+      padding: 16px 12px;
+    }
+    .sidebar-section-title {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      margin-top: 4px;
+    }
+    .filter-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      color: var(--text);
+      padding: 7px 10px;
+      margin-bottom: 5px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      transition: all 0.15s;
+      text-align: left;
+    }
+    .filter-btn:hover { border-color: var(--border); }
+    .filter-btn.active { border-color: var(--accent); background: rgba(92,107,192,0.15); }
+    .filter-btn.muted { opacity: 0.4; }
+    .color-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .filter-count {
+      margin-left: auto;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      background: var(--surface);
+      padding: 1px 6px;
+      border-radius: 10px;
+    }
+
+    .divider { border-color: var(--border); margin: 14px 0; }
+
+    /* ── Graph canvas ── */
+    .graph-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    #graph-canvas {
+      width: 100%;
+      height: 100%;
+    }
+    .graph-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      z-index: 10;
+      gap: 16px;
+    }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Graph controls */
+    .graph-controls {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 14px;
+    }
+    .ctrl-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      transition: all 0.15s;
+    }
+    .ctrl-btn:hover { background: var(--surface2); color: var(--text); }
+
+    /* ── Right Sidebar ── */
+    .sidebar-right {
+      width: 300px;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .panel-tab {
+      flex: 1;
+      padding: 10px;
+      text-align: center;
+      font-size: 0.78rem;
+      cursor: pointer;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .panel-tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+
+    .panel-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    /* Detail panel */
+    .entity-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .entity-icon {
+      width: 44px; height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      flex-shrink: 0;
+    }
+    .entity-name { font-size: 1rem; font-weight: 700; color: #fff; }
+    .entity-type-badge {
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-top: 4px;
+      display: inline-block;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .metric-card {
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric-label { font-size: 0.68rem; color: var(--text-muted); margin-bottom: 2px; }
+    .metric-value { font-size: 0.82rem; font-weight: 600; color: var(--text); }
+
+    .rel-section-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin: 14px 0 8px;
+    }
+    .rel-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--surface2);
+      border-radius: 8px;
+      margin-bottom: 5px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-size: 0.8rem;
+    }
+    .rel-item:hover { background: #2a2f4a; }
+    .rel-arrow { color: var(--text-muted); font-size: 0.7rem; }
+    .rel-label { color: var(--text-muted); font-size: 0.7rem; margin-left: auto; }
+    .conn-stats {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .conn-stat {
+      flex: 1;
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 8px;
+      text-align: center;
+    }
+    .conn-stat-num { font-size: 1.4rem; font-weight: 700; color: var(--text); }
+    .conn-stat-label { font-size: 0.68rem; color: var(--text-muted); }
+
+    /* Path finder */
+    .path-select {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      width: 100%;
+      font-size: 0.82rem;
+      margin-bottom: 10px;
+      outline: none;
+    }
+    .path-select:focus { border-color: var(--accent); }
+    .path-btn {
+      width: 100%;
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-weight: 600;
+      transition: opacity 0.15s;
+    }
+    .path-btn:hover { opacity: 0.85; }
+    .path-result {
+      margin-top: 14px;
+      background: var(--surface2);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .path-node {
+      display: inline-block;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.78rem;
+      margin: 3px 2px;
+    }
+    .path-arrow { color: var(--accent); margin: 0 2px; }
+    .path-rel { color: var(--text-muted); font-size: 0.7rem; display: block; text-align: center; }
+
+    /* Stats panel */
+    .stat-bar-wrap { margin-bottom: 12px; }
+    .stat-bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      margin-bottom: 4px;
+    }
+    .stat-bar-bg {
+      height: 6px;
+      background: var(--surface2);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .stat-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s ease;
+    }
+    #statsChart { max-height: 200px; }
+
+    /* Empty state */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-muted);
+      text-align: center;
+      gap: 10px;
+    }
+    .empty-state-icon { font-size: 2.5rem; opacity: 0.3; }
+    .empty-state-text { font-size: 0.83rem; }
+
+    /* Legend */
+    .legend {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      background: rgba(26,29,39,0.92);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.73rem;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 5px;
+      color: var(--text-muted);
+    }
+    .legend-item:last-child { margin-bottom: 0; }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  </style>
+</head>
+
+<body>
+  <!-- ── Header ── -->
+  <header>
+    <div style="font-size:1.4rem">🏗️</div>
+    <h1>부동산 온톨로지 지식 그래프</h1>
+    <div class="badge-stat">노드 <span id="statNodes">-</span></div>
+    <div class="badge-stat">관계 <span id="statEdges">-</span></div>
+    <div class="badge-stat">섹터 <span>7</span></div>
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="기업, 지역, 지표 검색..." />
+      <div id="searchResults"></div>
+    </div>
+  </header>
+
+  <!-- ── App Body ── -->
+  <div class="app-body">
+
+    <!-- Left Sidebar: Filters -->
+    <aside class="sidebar-left">
+      <div class="sidebar-section-title">엔티티 유형 필터</div>
+
+      <button class="filter-btn active" data-group="all">
+        <span class="color-dot" style="background:#888"></span>
+        전체 표시
+        <span class="filter-count" id="count-all">-</span>
+      </button>
+
+      <hr class="divider" />
+
+      <button class="filter-btn" data-group="sector">
+        <span class="color-dot" style="background:var(--sector)"></span>
+        섹터
+        <span class="filter-count" id="count-sector">-</span>
+      </button>
+      <button class="filter-btn" data-group="company">
+        <span class="color-dot" style="background:var(--company)"></span>
+        대형건설사
+        <span class="filter-count" id="count-company">-</span>
+      </button>
+      <button class="filter-btn" data-group="reit">
+        <span class="color-dot" style="background:var(--reit)"></span>
+        리츠(REIT)
+        <span class="filter-count" id="count-reit">-</span>
+      </button>
+      <button class="filter-btn" data-group="asset_manager">
+        <span class="color-dot" style="background:var(--am)"></span>
+        자산운용사
+        <span class="filter-count" id="count-asset_manager">-</span>
+      </button>
+      <button class="filter-btn" data-group="location">
+        <span class="color-dot" style="background:var(--location)"></span>
+        지역
+        <span class="filter-count" id="count-location">-</span>
+      </button>
+      <button class="filter-btn" data-group="economic">
+        <span class="color-dot" style="background:var(--economic)"></span>
+        경제지표
+        <span class="filter-count" id="count-economic">-</span>
+      </button>
+      <button class="filter-btn" data-group="regulation">
+        <span class="color-dot" style="background:var(--regulation)"></span>
+        법규·정책
+        <span class="filter-count" id="count-regulation">-</span>
+      </button>
+      <button class="filter-btn" data-group="behavioral">
+        <span class="color-dot" style="background:var(--behavioral)"></span>
+        행동경제학
+        <span class="filter-count" id="count-behavioral">-</span>
+      </button>
+      <button class="filter-btn" data-group="market">
+        <span class="color-dot" style="background:var(--market)"></span>
+        시장동향
+        <span class="filter-count" id="count-market">-</span>
+      </button>
+
+      <hr class="divider" />
+      <div class="sidebar-section-title">레이아웃</div>
+      <button class="filter-btn" id="btnPhysics">
+        <span>⚡</span> 물리엔진 ON
+      </button>
+      <button class="filter-btn" id="btnFit">
+        <span>🎯</span> 전체 맞춤
+      </button>
+      <button class="filter-btn" id="btnHierarchy">
+        <span>🗂️</span> 계층 레이아웃
+      </button>
+    </aside>
+
+    <!-- Graph Canvas -->
+    <main class="graph-wrap">
+      <div class="graph-loading" id="loadingOverlay">
+        <div class="spinner"></div>
+        <div style="color:var(--text-muted);font-size:0.85rem">온톨로지 그래프 구성 중...</div>
+      </div>
+
+      <div id="graph-canvas"></div>
+
+      <!-- Legend -->
+      <div class="legend">
+        <div style="font-size:0.7rem;font-weight:700;color:var(--text);margin-bottom:8px">범례</div>
+        <div class="legend-item"><span style="background:var(--sector)" class="color-dot"></span> 섹터</div>
+        <div class="legend-item"><span style="background:var(--company)" class="color-dot"></span> 건설사</div>
+        <div class="legend-item"><span style="background:var(--reit)" class="color-dot"></span> 리츠</div>
+        <div class="legend-item"><span style="background:var(--am)" class="color-dot"></span> 자산운용</div>
+        <div class="legend-item"><span style="background:var(--location)" class="color-dot"></span> 지역</div>
+        <div class="legend-item"><span style="background:var(--economic)" class="color-dot"></span> 경제지표</div>
+        <div class="legend-item"><span style="background:var(--regulation)" class="color-dot"></span> 법규</div>
+        <div class="legend-item"><span style="background:var(--behavioral)" class="color-dot"></span> 행동경제</div>
+        <div class="legend-item"><span style="background:var(--market)" class="color-dot"></span> 시장동향</div>
+      </div>
+
+      <!-- Controls -->
+      <div class="graph-controls">
+        <button class="ctrl-btn" id="btnZoomIn">➕ 확대</button>
+        <button class="ctrl-btn" id="btnZoomOut">➖ 축소</button>
+        <button class="ctrl-btn" id="btnReset">🔄 리셋</button>
+      </div>
+    </main>
+
+    <!-- Right Sidebar -->
+    <aside class="sidebar-right">
+      <div class="panel-tabs">
+        <div class="panel-tab active" data-panel="detail">상세 정보</div>
+        <div class="panel-tab" data-panel="path">경로 탐색</div>
+        <div class="panel-tab" data-panel="stats">통계</div>
+      </div>
+
+      <!-- Detail Panel -->
+      <div class="panel-content" id="panel-detail">
+        <div class="empty-state" id="emptyDetail">
+          <div class="empty-state-icon">🔍</div>
+          <div class="empty-state-text">노드를 클릭하면<br/>상세 정보가 표시됩니다</div>
+        </div>
+        <div id="detailContent" style="display:none"></div>
+      </div>
+
+      <!-- Path Panel -->
+      <div class="panel-content" id="panel-path" style="display:none">
+        <div class="sidebar-section-title" style="margin-bottom:12px">관계 경로 탐색</div>
+        <label style="font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;display:block">출발 노드</label>
+        <select class="path-select" id="pathFrom"></select>
+        <label style="font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;display:block">도착 노드</label>
+        <select class="path-select" id="pathTo"></select>
+        <button class="path-btn" id="btnFindPath">경로 탐색</button>
+        <div id="pathResult"></div>
+      </div>
+
+      <!-- Stats Panel -->
+      <div class="panel-content" id="panel-stats" style="display:none">
+        <div class="sidebar-section-title" style="margin-bottom:12px">그래프 통계</div>
+        <div id="statsContent">
+          <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:0.83rem">
+            데이터 로딩 중...
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+// ── Color Map ──────────────────────────────────────────────────────────
+const COLORS = {
+  sector:       { bg:'#1e3a5f', border:'#3b82f6', font:'#93c5fd' },
+  company:      { bg:'#064e3b', border:'#10b981', font:'#6ee7b7' },
+  reit:         { bg:'#3b1f6e', border:'#8b5cf6', font:'#c4b5fd' },
+  asset_manager:{ bg:'#0c3a4a', border:'#06b6d4', font:'#67e8f9' },
+  location:     { bg:'#451a03', border:'#f59e0b', font:'#fcd34d' },
+  economic:     { bg:'#450a0a', border:'#ef4444', font:'#fca5a5' },
+  regulation:   { bg:'#431407', border:'#f97316', font:'#fdba74' },
+  behavioral:   { bg:'#500724', border:'#ec4899', font:'#f9a8d4' },
+  market:       { bg:'#1a2e05', border:'#a3e635', font:'#d9f99d' }
+};
+
+const EDGE_COLORS = {
+  operates:     '#10b981',
+  develops:     '#f59e0b',
+  invests:      '#8b5cf6',
+  manages:      '#06b6d4',
+  characterizes:'#f59e0b',
+  restricts:    '#ef4444',
+  enables:      '#10b981',
+  influences:   '#3b82f6',
+  drives:       '#ec4899',
+  impacts:      '#a3e635',
+  triggers:     '#ef4444',
+  competes:     '#6b7280',
+  correlates:   '#6b7280',
+  affects:      '#f97316'
+};
+
+const TYPE_LABELS = {
+  sector: '섹터', company: '건설사', reit: '리츠',
+  asset_manager: '자산운용사', location: '지역', economic: '경제지표',
+  regulation: '법규·정책', behavioral: '행동경제학', market: '시장동향'
+};
+
+const GROUP_ICONS = {
+  sector: '🏢', company: '🏗️', reit: '📊', asset_manager: '💼',
+  location: '📍', economic: '📈', regulation: '⚖️', behavioral: '🧠', market: '📉'
+};
+
+let network = null;
+let allNodes = [], allEdges = [];
+let currentFilter = 'all';
+let physicsEnabled = true;
+let statsChart = null;
+
+// ── Fetch & Init ────────────────────────────────────────────────────────
+async function init() {
+  const res = await fetch('/api/graph');
+  const data = await res.json();
+  allNodes = data.nodes;
+  allEdges = data.edges;
+
+  updateFilterCounts();
+  buildGraph(allNodes, allEdges);
+  buildPathSelects(allNodes);
+  await buildStats();
+
+  document.getElementById('statNodes').textContent = allNodes.length;
+  document.getElementById('statEdges').textContent = allEdges.length;
+  document.getElementById('loadingOverlay').style.display = 'none';
+}
+
+function updateFilterCounts() {
+  const groups = ['sector','company','reit','asset_manager','location','economic','regulation','behavioral','market'];
+  let total = allNodes.length;
+  document.getElementById('count-all').textContent = total;
+  groups.forEach(g => {
+    const cnt = allNodes.filter(n => n.group === g).length;
+    const el = document.getElementById('count-' + g);
+    if (el) el.textContent = cnt;
+  });
+}
+
+function toVisNodes(nodes) {
+  return nodes.map(n => {
+    const c = COLORS[n.group] || { bg:'#333', border:'#666', font:'#ccc' };
+    return {
+      id: n.id,
+      label: n.label,
+      group: n.group,
+      color: { background: c.bg, border: c.border, highlight: { background: c.bg, border: '#fff' } },
+      font: { color: c.font, size: n.value > 38 ? 13 : 11, face: 'Segoe UI, Noto Sans KR, sans-serif' },
+      borderWidth: 2,
+      borderWidthSelected: 3,
+      size: Math.max(16, Math.min(n.value || 28, 42)),
+      shape: n.group === 'company' ? 'box' :
+             n.group === 'reit' ? 'diamond' :
+             n.group === 'asset_manager' ? 'hexagon' :
+             n.group === 'regulation' ? 'square' :
+             'dot',
+      shadow: { enabled: true, color: c.border + '44', size: 8, x: 0, y: 2 }
+    };
+  });
+}
+
+function toVisEdges(edges, visibleIds) {
+  return edges
+    .filter(e => visibleIds.has(e.from) && visibleIds.has(e.to))
+    .map((e, i) => ({
+      id: i,
+      from: e.from,
+      to: e.to,
+      label: e.label,
+      color: { color: EDGE_COLORS[e.group] || '#555', opacity: 0.7 },
+      font: { color: '#888', size: 9, align: 'middle' },
+      arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+      smooth: { type: 'dynamic' },
+      width: 1.5,
+      selectionWidth: 3
+    }));
+}
+
+function buildGraph(nodes, edges) {
+  const visibleIds = new Set(nodes.map(n => n.id));
+  const visNodes = new vis.DataSet(toVisNodes(nodes));
+  const visEdges = new vis.DataSet(toVisEdges(edges, visibleIds));
+
+  const container = document.getElementById('graph-canvas');
+  const options = {
+    physics: {
+      enabled: true,
+      barnesHut: {
+        gravitationalConstant: -4000,
+        centralGravity: 0.15,
+        springLength: 160,
+        springConstant: 0.04,
+        damping: 0.25
+      },
+      stabilization: { iterations: 150, fit: true }
+    },
+    interaction: {
+      hover: true,
+      tooltipDelay: 200,
+      navigationButtons: false,
+      keyboard: { enabled: true, speed: { x: 10, y: 10, zoom: 0.02 } }
+    },
+    layout: { improvedLayout: true }
+  };
+
+  network = new vis.Network(container, { nodes: visNodes, edges: visEdges }, options);
+
+  network.on('click', params => {
+    if (params.nodes.length > 0) {
+      showDetail(params.nodes[0]);
+    }
+  });
+
+  network.on('hoverNode', () => {
+    container.style.cursor = 'pointer';
+  });
+  network.on('blurNode', () => {
+    container.style.cursor = 'default';
+  });
+}
+
+// ── Filter ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.filter-btn[data-group]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const group = btn.dataset.group;
+    currentFilter = group;
+
+    document.querySelectorAll('.filter-btn[data-group]').forEach(b => {
+      b.classList.remove('active');
+      b.classList.toggle('muted', b.dataset.group !== group && group !== 'all');
+    });
+    btn.classList.add('active');
+    btn.classList.remove('muted');
+
+    const filtered = group === 'all' ? allNodes : allNodes.filter(n => n.group === group);
+    buildGraph(filtered, allEdges);
+  });
+});
+
+// ── Search ─────────────────────────────────────────────────────────────
+document.getElementById('searchInput').addEventListener('input', function() {
+  const q = this.value.toLowerCase().trim();
+  const resultsEl = document.getElementById('searchResults');
+  if (!q) { resultsEl.style.display = 'none'; return; }
+
+  const matches = allNodes.filter(n =>
+    n.korean.toLowerCase().includes(q) || n.label.toLowerCase().includes(q) ||
+    (n.description || '').toLowerCase().includes(q)
+  ).slice(0, 8);
+
+  if (!matches.length) { resultsEl.style.display = 'none'; return; }
+
+  resultsEl.innerHTML = matches.map(n => `
+    <div class="search-item" data-id="${n.id}">
+      <span>${GROUP_ICONS[n.group] || '●'}</span>
+      <span>${n.korean}</span>
+      <span style="margin-left:auto;font-size:0.7rem;color:var(--text-muted)">${TYPE_LABELS[n.group]}</span>
+    </div>
+  `).join('');
+
+  resultsEl.style.display = 'block';
+  resultsEl.querySelectorAll('.search-item').forEach(item => {
+    item.addEventListener('click', () => {
+      network.focus(item.dataset.id, { scale: 1.5, animation: { duration: 600 } });
+      network.selectNodes([item.dataset.id]);
+      showDetail(item.dataset.id);
+      resultsEl.style.display = 'none';
+      document.getElementById('searchInput').value = '';
+    });
+  });
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrap'))
+    document.getElementById('searchResults').style.display = 'none';
+});
+
+// ── Detail Panel ───────────────────────────────────────────────────────
+async function showDetail(nodeId) {
+  // Switch to detail tab
+  switchTab('detail');
+
+  const res = await fetch(`/api/entity/${nodeId}`);
+  const data = await res.json();
+  if (data.error) return;
+
+  const { entity, relationships, stats } = data;
+  const c = COLORS[entity.group] || { bg:'#333', border:'#888', font:'#ccc' };
+
+  const metricsHTML = Object.entries(entity.metrics || {}).map(([k, v]) => `
+    <div class="metric-card">
+      <div class="metric-label">${k}</div>
+      <div class="metric-value">${v}</div>
+    </div>
+  `).join('');
+
+  const outgoing = relationships.filter(r => r.direction === 'outgoing');
+  const incoming = relationships.filter(r => r.direction === 'incoming');
+
+  const relHTML = (rels, dir) => rels.map(r => `
+    <div class="rel-item" data-id="${r.node.id}">
+      <span>${GROUP_ICONS[r.node.group] || '●'}</span>
+      <span>${r.node.korean}</span>
+      <span class="rel-arrow">${dir === 'out' ? '→' : '←'}</span>
+      <span class="rel-label">${r.relationship}</span>
+    </div>
+  `).join('');
+
+  document.getElementById('emptyDetail').style.display = 'none';
+  const contentEl = document.getElementById('detailContent');
+  contentEl.style.display = 'block';
+  contentEl.innerHTML = `
+    <div class="entity-header">
+      <div class="entity-icon" style="background:${c.bg};border:2px solid ${c.border}">
+        ${GROUP_ICONS[entity.group] || '●'}
+      </div>
+      <div>
+        <div class="entity-name">${entity.korean}</div>
+        <div class="entity-type-badge" style="background:${c.bg};color:${c.font};border:1px solid ${c.border}">
+          ${TYPE_LABELS[entity.group] || entity.group}
+        </div>
+      </div>
+    </div>
+    <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;line-height:1.5">
+      ${entity.description || ''}
+    </p>
+    ${metricsHTML ? `<div class="metrics-grid">${metricsHTML}</div>` : ''}
+    <div class="conn-stats">
+      <div class="conn-stat">
+        <div class="conn-stat-num">${stats.total_connections}</div>
+        <div class="conn-stat-label">전체 연결</div>
+      </div>
+      <div class="conn-stat">
+        <div class="conn-stat-num">${stats.outgoing}</div>
+        <div class="conn-stat-label">발신 관계</div>
+      </div>
+      <div class="conn-stat">
+        <div class="conn-stat-num">${stats.incoming}</div>
+        <div class="conn-stat-label">수신 관계</div>
+      </div>
+    </div>
+    ${outgoing.length ? `<div class="rel-section-title">→ 영향 주는 관계 (${outgoing.length})</div>${relHTML(outgoing,'out')}` : ''}
+    ${incoming.length ? `<div class="rel-section-title">← 영향 받는 관계 (${incoming.length})</div>${relHTML(incoming,'in')}` : ''}
+  `;
+
+  contentEl.querySelectorAll('.rel-item').forEach(item => {
+    item.addEventListener('click', () => {
+      const id = item.dataset.id;
+      network.focus(id, { scale: 1.3, animation: { duration: 500 } });
+      network.selectNodes([id]);
+      showDetail(id);
+    });
+  });
+}
+
+// ── Path Finder ────────────────────────────────────────────────────────
+function buildPathSelects(nodes) {
+  const opts = nodes
+    .sort((a, b) => a.korean.localeCompare(b.korean))
+    .map(n => `<option value="${n.id}">${GROUP_ICONS[n.group]} ${n.korean}</option>`)
+    .join('');
+  document.getElementById('pathFrom').innerHTML = opts;
+  document.getElementById('pathTo').innerHTML = opts;
+}
+
+document.getElementById('btnFindPath').addEventListener('click', async () => {
+  const from = document.getElementById('pathFrom').value;
+  const to = document.getElementById('pathTo').value;
+  const resultEl = document.getElementById('pathResult');
+
+  if (from === to) {
+    resultEl.innerHTML = '<div style="color:var(--text-muted);font-size:0.8rem;margin-top:10px">동일한 노드를 선택했습니다.</div>';
+    return;
+  }
+
+  resultEl.innerHTML = '<div style="color:var(--text-muted);font-size:0.8rem;margin-top:10px">탐색 중...</div>';
+  const res = await fetch(`/api/path/${from}/${to}`);
+  const data = await res.json();
+
+  if (!data.found) {
+    resultEl.innerHTML = '<div class="path-result"><div style="color:var(--text-muted);font-size:0.82rem">연결 경로를 찾을 수 없습니다 (최대 6단계 이내)</div></div>';
+    return;
+  }
+
+  const pathHTML = data.path_labels.map((label, i) => {
+    const nodeId = data.path[i];
+    const node = allNodes.find(n => n.id === nodeId);
+    const icon = GROUP_ICONS[node?.group] || '';
+    const relLabel = i < data.relationships.length ? `<span class="path-rel">${data.relationships[i]}</span>` : '';
+    return `
+      ${relLabel}
+      <span class="path-node" data-id="${nodeId}" style="cursor:pointer">${icon} ${label}</span>
+      ${i < data.path_labels.length - 1 ? '<span class="path-arrow">→</span>' : ''}
+    `;
+  }).join('');
+
+  resultEl.innerHTML = `
+    <div class="path-result">
+      <div style="font-size:0.72rem;color:var(--text-muted);margin-bottom:8px">${data.path.length - 1}단계 경로 발견</div>
+      <div style="line-height:2.2;font-size:0.82rem">${pathHTML}</div>
+    </div>
+  `;
+
+  resultEl.querySelectorAll('.path-node').forEach(el => {
+    el.addEventListener('click', () => {
+      network.focus(el.dataset.id, { scale: 1.3, animation: { duration: 500 } });
+      network.selectNodes([el.dataset.id]);
+      showDetail(el.dataset.id);
+      switchTab('detail');
+    });
+  });
+});
+
+// ── Stats Panel ────────────────────────────────────────────────────────
+async function buildStats() {
+  const res = await fetch('/api/stats');
+  const data = await res.json();
+
+  const typeEntries = Object.entries(data.node_types).sort((a, b) => b[1] - a[1]);
+  const maxCount = Math.max(...typeEntries.map(e => e[1]));
+
+  const typeColors = {
+    sector:'#3b82f6', company:'#10b981', reit:'#8b5cf6',
+    asset_manager:'#06b6d4', location:'#f59e0b', economic:'#ef4444',
+    regulation:'#f97316', behavioral:'#ec4899', market:'#a3e635'
+  };
+
+  const barsHTML = typeEntries.map(([type, count]) => `
+    <div class="stat-bar-wrap">
+      <div class="stat-bar-label">
+        <span>${GROUP_ICONS[type] || ''} ${TYPE_LABELS[type] || type}</span>
+        <span style="color:var(--text-muted)">${count}개</span>
+      </div>
+      <div class="stat-bar-bg">
+        <div class="stat-bar-fill" style="width:${(count/maxCount*100).toFixed(0)}%;background:${typeColors[type]||'#888'}"></div>
+      </div>
+    </div>
+  `).join('');
+
+  const relEntries = Object.entries(data.relationship_types).sort((a, b) => b[1] - a[1]);
+  const relHTML = relEntries.map(([type, count]) => `
+    <div style="display:flex;justify-content:space-between;font-size:0.78rem;padding:4px 0;border-bottom:1px solid var(--border)">
+      <span style="color:var(--text-muted)">${type}</span>
+      <span style="color:var(--text);font-weight:600">${count}</span>
+    </div>
+  `).join('');
+
+  document.getElementById('statsContent').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
+      <div class="metric-card">
+        <div class="metric-label">전체 노드</div>
+        <div class="metric-value" style="font-size:1.4rem">${data.total_nodes}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">전체 관계</div>
+        <div class="metric-value" style="font-size:1.4rem">${data.total_edges}</div>
+      </div>
+    </div>
+    <div class="sidebar-section-title" style="margin-bottom:10px">노드 유형 분포</div>
+    ${barsHTML}
+    <div class="sidebar-section-title" style="margin-top:16px;margin-bottom:10px">관계 유형 분포</div>
+    ${relHTML}
+    <canvas id="statsChart" style="margin-top:16px"></canvas>
+  `;
+
+  // Donut chart
+  const ctx = document.getElementById('statsChart');
+  if (statsChart) statsChart.destroy();
+  statsChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: typeEntries.map(([t]) => TYPE_LABELS[t] || t),
+      datasets: [{
+        data: typeEntries.map(([, c]) => c),
+        backgroundColor: typeEntries.map(([t]) => typeColors[t] || '#888'),
+        borderColor: '#1a1d27',
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: {
+          display: false
+        }
+      },
+      cutout: '60%'
+    }
+  });
+}
+
+// ── Tab Switching ──────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.panel-tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.panel === name);
+  });
+  ['detail','path','stats'].forEach(p => {
+    document.getElementById('panel-' + p).style.display = p === name ? 'block' : 'none';
+  });
+}
+
+document.querySelectorAll('.panel-tab').forEach(tab => {
+  tab.addEventListener('click', () => switchTab(tab.dataset.panel));
+});
+
+// ── Graph Controls ─────────────────────────────────────────────────────
+document.getElementById('btnZoomIn').addEventListener('click', () => {
+  network.moveTo({ scale: network.getScale() * 1.3 });
+});
+document.getElementById('btnZoomOut').addEventListener('click', () => {
+  network.moveTo({ scale: network.getScale() * 0.77 });
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  network.fit({ animation: { duration: 600 } });
+});
+document.getElementById('btnFit').addEventListener('click', () => {
+  network.fit({ animation: { duration: 600 } });
+});
+document.getElementById('btnPhysics').addEventListener('click', function() {
+  physicsEnabled = !physicsEnabled;
+  network.setOptions({ physics: { enabled: physicsEnabled } });
+  this.innerHTML = physicsEnabled ? '<span>⚡</span> 물리엔진 ON' : '<span>❄️</span> 물리엔진 OFF';
+});
+document.getElementById('btnHierarchy').addEventListener('click', () => {
+  network.setOptions({
+    layout: {
+      hierarchical: {
+        enabled: true,
+        direction: 'UD',
+        sortMethod: 'hubsize',
+        nodeSpacing: 140,
+        levelSeparation: 120
+      }
+    },
+    physics: { enabled: false }
+  });
+  setTimeout(() => network.fit({ animation: { duration: 800 } }), 300);
+});
+
+// ── Boot ───────────────────────────────────────────────────────────────
+init().catch(console.error);
+</script>
+</body>
+</html>
