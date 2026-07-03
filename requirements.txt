@@ -1,0 +1,4 @@
+anthropic>=0.34.0
+click>=8.1.0
+rich>=13.0.0
+networkx>=3.0

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.graphify/
+wiki/pages/
+wiki/index.json
+.env
+dist/
+build/
+*.egg-info/
